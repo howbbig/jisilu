@@ -17,7 +17,7 @@ Include only records whose current progress is exactly `同意注册`. For each 
 
 - Extract the registration date from the `progress_full` timeline entry ending in `同意注册`.
 - Estimate per-share allotment as `发行规模（元）÷ 估算总股本`, equivalently `发行规模（元）× 当前价 ÷ 总市值`. Show it in yuan rounded to two decimal places.
-- Estimate the safety cushion as `估算每股配债额 ÷ 当前价 × 0.57`, equivalently `发行规模（元）÷ 总市值 × 0.57`. Show it as a percentage rounded to two decimal places. Both estimates change with the quote and may differ from the final allotment after changes in share capital or the final offering size.
+- Estimate the safety cushion as `估算每股配债额 ÷ 当前价 × 0.4`, equivalently `发行规模（元）÷ 总市值 × 0.4`. Show it as a percentage rounded to two decimal places. Both estimates change with the quote and may differ from the final allotment after changes in share capital or the final offering size.
 - Render unavailable names, codes, dates, quotes, market capitalization, or estimates as `—`; a quote failure for one stock must not discard the other records.
 - Put a short plain-text title, data-source line, and Shanghai fetch/run timestamp (to seconds) above the column header. Use two literal Tab characters between fields.
 - Preserve no records from prior runs: each refresh reflects the latest feed only.

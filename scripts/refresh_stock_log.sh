@@ -39,7 +39,7 @@ const registrationDate = (timeline) => {
 };
 const progress = (item) => clean(item.progress_nm);
 const twoTabs = '\t\t';
-const quote = async (stockId) => {
+const eastmoneyQuote = async (stockId) => {
   const market = /^6/.test(String(stockId)) ? '1' : '0';
   const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${market}.${encodeURIComponent(stockId)}&fields=f43,f116`;
   try {
@@ -52,8 +52,36 @@ const quote = async (stockId) => {
     const data = JSON.parse(stdout).data;
     const price = Number(data?.f43) / 100;
     const marketCap = Number(data?.f116);
-    return Number.isFinite(price) && price > 0 && Number.isFinite(marketCap) && marketCap > 0 ? { price, marketCap } : null;
+    return Number.isFinite(price) && price > 0 && Number.isFinite(marketCap) && marketCap > 0
+      ? { price, marketCap, source: '东方财富' }
+      : null;
   } catch { return null; }
+};
+const tencentQuote = async (stockId) => {
+  const code = `${/^6/.test(String(stockId)) ? 'sh' : 'sz'}${encodeURIComponent(stockId)}`;
+  try {
+    const { stdout } = await execFileAsync('curl', [
+      '-L', '--fail', '--silent', '--show-error', '--connect-timeout', '10', '--max-time', '20',
+      '--retry', '3', '--retry-all-errors', '--retry-delay', '1', `http://qt.gtimg.cn/q=${code}`,
+    ], { maxBuffer: 1024 * 1024 });
+    const match = stdout.match(/="([\s\S]*)"\s*;?/);
+    const fields = match?.[1]?.split('~') ?? [];
+    // 腾讯 A 股快照：3 为现价，45 为总市值（亿元）。
+    const price = Number(fields[3]);
+    const marketCap = Number(fields[45]) * 1e8;
+    return Number.isFinite(price) && price > 0 && Number.isFinite(marketCap) && marketCap > 0
+      ? { price, marketCap, source: '腾讯财经' }
+      : null;
+  } catch { return null; }
+};
+const quote = async (stockId) => {
+  // The sources are deliberately sequential: use the next provider only after the
+  // preceding one fails or lacks either price or total market capitalisation.
+  for (const provider of [eastmoneyQuote, tencentQuote]) {
+    const result = await provider(stockId);
+    if (result) return result;
+  }
+  return null;
 };
 const registered = payload.data.filter((item) => progress(item) === '同意注册');
 (async () => {
@@ -81,10 +109,10 @@ const fetchedAt = new Intl.DateTimeFormat('sv-SE', {
   hour: '2-digit', minute: '2-digit', second: '2-digit',
   hour12: false,
 }).format(new Date()).replace(' ', ' ');
-const text = ['集思录待发转债：同意注册项目', '数据源：集思录待发转债接口；行情及总市值：东方财富公开行情接口。', `抓取时间：${fetchedAt}（Asia/Shanghai）；字段以两个 Tab 分隔；每股配债额及安全垫均为估算值。`, '', ['正股', '规模(亿元)', '当前价(元)', '估算每股配债额(元)', '估算配债安全垫', '同意注册日'].join(twoTabs), ...rows, ''].join('\n');
+const text = ['集思录待发转债：同意注册项目', '数据源：集思录待发转债接口；行情及总市值：东方财富公开行情接口，失败时依次尝试腾讯财经公开行情接口。', `抓取时间：${fetchedAt}（Asia/Shanghai）；字段以两个 Tab 分隔；每股配债额及安全垫均为估算值。`, '', ['正股', '规模(亿元)', '当前价(元)', '估算每股配债额(元)', '估算配债安全垫', '同意注册日'].join(twoTabs), ...rows, ''].join('\n');
 fs.writeFileSync(outputPath, text, 'utf8');
 for (const row of rows) if ((row.match(/\t/g) || []).length !== 10) { console.error('输出校验失败：数据行不是五个两 Tab 分隔字段。'); process.exit(1); }
-console.log(JSON.stringify({ source: payload.data.length, retained: rows.length }));
+console.log(JSON.stringify({ source: payload.data.length, retained: rows.length, quote_sources: quotes.map((item) => item?.source ?? '失败') }));
 })().catch((error) => { console.error(`生成输出失败：${error.message}`); process.exit(1); });
 NODE
 )"
