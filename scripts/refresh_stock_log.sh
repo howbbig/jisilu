@@ -16,14 +16,16 @@ new_file="$(mktemp "${work_dir}/.stock.log.XXXXXX")"
 cleanup() { rm -f "$raw_file" "$new_file"; }
 trap cleanup EXIT
 
-if ! curl -L --fail --silent --show-error --max-time 30 'https://www.jisilu.cn/webapi/cb/pre/' > "$raw_file"; then
+if ! curl -L --fail --silent --show-error --connect-timeout 10 --max-time 30 --retry 3 --retry-all-errors --retry-delay 1 'https://www.jisilu.cn/webapi/cb/pre/' > "$raw_file"; then
   echo "无法获取集思录待发转债数据；未修改 ${output_path}" >&2
   exit 1
 fi
 
 result="$(node - "$raw_file" "$new_file" <<'NODE'
 const fs = require('fs');
-const https = require('https');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const execFileAsync = promisify(execFile);
 const [rawPath, outputPath] = process.argv.slice(2);
 let payload;
 try { payload = JSON.parse(fs.readFileSync(rawPath, 'utf8')); }
@@ -37,37 +39,38 @@ const registrationDate = (timeline) => {
 };
 const progress = (item) => clean(item.progress_nm);
 const twoTabs = '\t\t';
-const quote = (stockId) => new Promise((resolve) => {
+const quote = async (stockId) => {
   const market = /^6/.test(String(stockId)) ? '1' : '0';
-  const request = https.get(`https://push2.eastmoney.com/api/qt/stock/get?secid=${market}.${encodeURIComponent(stockId)}&fields=f43,f116`, { timeout: 15000 }, (response) => {
-    let body = '';
-    response.setEncoding('utf8');
-    response.on('data', (chunk) => { body += chunk; });
-    response.on('end', () => {
-      try {
-        const data = JSON.parse(body).data;
-        const price = Number(data?.f43) / 100;
-        const marketCap = Number(data?.f116);
-        resolve(Number.isFinite(price) && price > 0 && Number.isFinite(marketCap) && marketCap > 0 ? { price, marketCap } : null);
-      } catch { resolve(null); }
-    });
-  });
-  request.on('timeout', () => request.destroy());
-  request.on('error', () => resolve(null));
-});
+  const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${market}.${encodeURIComponent(stockId)}&fields=f43,f116`;
+  try {
+    // Use curl because this environment provides its network route to curl, but not Node's https client.
+    // --retry 3 means up to four attempts in total, with a one-second pause between retries.
+    const { stdout } = await execFileAsync('curl', [
+      '-L', '--fail', '--silent', '--show-error', '--connect-timeout', '10', '--max-time', '20',
+      '--retry', '3', '--retry-all-errors', '--retry-delay', '1', url,
+    ], { maxBuffer: 1024 * 1024 });
+    const data = JSON.parse(stdout).data;
+    const price = Number(data?.f43) / 100;
+    const marketCap = Number(data?.f116);
+    return Number.isFinite(price) && price > 0 && Number.isFinite(marketCap) && marketCap > 0 ? { price, marketCap } : null;
+  } catch { return null; }
+};
 const registered = payload.data.filter((item) => progress(item) === '同意注册');
 (async () => {
-const quotes = await Promise.all(registered.map((item) => quote(item.stock_id)));
+// Query sequentially: the quote service/proxy may reset bursts of concurrent connections.
+const quotes = [];
+for (const item of registered) quotes.push(await quote(item.stock_id));
 const rows = registered.map((item, index) => {
   const amount = Number(item.amount);
   const quoteData = quotes[index];
+  const allotment = quoteData && Number.isFinite(amount) && amount > 0
+    ? amount * 1e8 * quoteData.price / quoteData.marketCap
+    : null;
   const price = quoteData ? quoteData.price.toFixed(2) : dash;
-  const perShareAllotment = quoteData && Number.isFinite(amount) && amount > 0
-    ? (amount * 1e8 * quoteData.price / quoteData.marketCap).toFixed(2)
-    : dash;
-  const cushion = quoteData && Number.isFinite(amount) && amount > 0
-    ? `${(amount * 1e8 / quoteData.marketCap * 0.57 * 100).toFixed(2)}%`
-    : dash;
+  const perShareAllotment = allotment === null ? dash : allotment.toFixed(2);
+  const cushion = allotment === null
+    ? dash
+    : `${(allotment / quoteData.price * 0.4 * 100).toFixed(2)}%`;
   return [
     `${clean(item.stock_nm)}（${clean(item.stock_id)}）`, clean(item.amount), price, perShareAllotment, cushion, registrationDate(item.progress_full),
   ].join(twoTabs);
