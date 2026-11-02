@@ -24,4 +24,6 @@ Include only records whose current progress is exactly `同意注册`. For each 
 
 Before writing, report the number of source records and the number retained. After writing, verify that `stock.log` exists and that every table row has 10 tab characters (five two-tab separators).
 
+After a successful refresh and verification, open the resulting `stock.log` in Sublime Text with `subl`.
+
 If the feed cannot be fetched or parsed, leave an existing `stock.log` unchanged and explain the failure. Do not infer or fabricate project status.
