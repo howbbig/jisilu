@@ -122,5 +122,10 @@ if [[ ! -s "$new_file" ]]; then
   exit 1
 fi
 
-mv "$new_file" "$output_path"
-echo "已更新 ${output_path}：${result}"
+echo "本次数据：${result}"
+if [[ -s "$output_path" ]]; then
+  printf '\n' >> "$new_file"
+  cat "$output_path" >> "$new_file"
+fi
+mv -- "$new_file" "$output_path"
+echo "已将最新结果置于 ${output_path} 开头，历史内容保留在后"
