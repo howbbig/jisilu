@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refresh a two-Tab-delimited list of Jisilu projects at the 同意注册 stage.
+# Refresh a display-width-aligned list of Jisilu projects at the 同意注册 stage.
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -109,7 +109,7 @@ const fetchedAt = new Intl.DateTimeFormat('sv-SE', {
   hour: '2-digit', minute: '2-digit', second: '2-digit',
   hour12: false,
 }).format(new Date()).replace(' ', ' ');
-const text = ['集思录待发转债：同意注册项目', '数据源：集思录待发转债接口；行情及总市值：东方财富公开行情接口，失败时依次尝试腾讯财经公开行情接口。', `抓取时间：${fetchedAt}（Asia/Shanghai）；字段以两个 Tab 分隔；每股配债额及安全垫均为估算值。`, '', ['正股', '规模(亿元)', '当前价(元)', '估算每股配债额(元)', '估算配债安全垫', '同意注册日'].join(twoTabs), ...rows, ''].join('\n');
+const text = ['集思录待发转债：同意注册项目', '数据源：集思录待发转债接口；行情及总市值：东方财富公开行情接口，失败时依次尝试腾讯财经公开行情接口。', `抓取时间：${fetchedAt}（Asia/Shanghai）；字段以两个 Tab 分隔；每股配债额及安全垫均为估算值。`, '', ['正股', '规模(亿)', '现价', '每股配债', '安全垫', '注册日'].join(twoTabs), ...rows, ''].join('\n');
 fs.writeFileSync(outputPath, text, 'utf8');
 for (const row of rows) if ((row.match(/\t/g) || []).length !== 10) { console.error('输出校验失败：数据行不是五个两 Tab 分隔字段。'); process.exit(1); }
 console.log(JSON.stringify({ source: payload.data.length, retained: rows.length, quote_sources: quotes.map((item) => item?.source ?? '失败') }));
@@ -123,6 +123,7 @@ if [[ ! -s "$new_file" ]]; then
 fi
 
 echo "本次数据：${result}"
+python3 "$script_dir/align_stock_log.py" "$new_file"
 if [[ -s "$output_path" ]]; then
   printf '\n' >> "$new_file"
   cat "$output_path" >> "$new_file"

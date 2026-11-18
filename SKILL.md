@@ -1,6 +1,6 @@
 ---
 name: jisilu-registered-convertibles
-description: Fetch the current Jisilu pending-convertible-bond feed and write only projects at the "同意注册" stage, including estimated per-share debt allotment and an allotment safety cushion, to a two-tab-delimited stock.log file. Use when asked to refresh this registered-convertible watchlist; do not use for historical issuance research.
+description: Fetch the current Jisilu pending-convertible-bond feed and write only projects at the "同意注册" stage, including estimated per-share debt allotment and an allotment safety cushion, to a space-padded, display-width-aligned stock.log file. Use when asked to refresh this registered-convertible watchlist; do not use for historical issuance research.
 ---
 
 # Jisilu Registered Convertibles
@@ -9,21 +9,33 @@ Fetch `https://www.jisilu.cn/webapi/cb/pre/` as JSON. This is a current watchlis
 
 Prepend each run's results to `stock.log` in this skill's root directory, unless the user specifies another destination. Create the file if absent. Keep all historical content after the newest batch without changing or deleting it. Do not create Markdown output.
 
-For routine refreshes, run `scripts/refresh_stock_log.sh [output-path]`. With no argument it changes to the skill root and prepends to `./stock.log`; an explicit output path overrides that default. The script fetches, filters, records its Shanghai run time, and validates the two-Tab field separators before placing the new batch ahead of the existing content and atomically replacing the file. It also reads the latest stock price and total market capitalization from Eastmoney's public quote endpoint for the per-share allotment and safety-cushion estimates.
+For routine refreshes, run `scripts/refresh_stock_log.sh [output-path]`. With no argument it changes to the skill root and prepends to `./stock.log`; an explicit output path overrides that default. The script fetches, filters, records its Shanghai run time, and validates internal field separators and formats the new table with `scripts/align_stock_log.py` before placing the new batch ahead of the existing content and atomically replacing the file. It also reads the latest stock price and total market capitalization from Eastmoney's public quote endpoint for the per-share allotment and safety-cushion estimates.
 
-Include only records whose current progress is exactly `同意注册`. For each record, write these fields in this order, separated by **two literal Tab characters**:
+Include only records whose current progress is exactly `同意注册`. For each record, write these fields in this order, as a space-aligned plain-text table:
 
-`正股名称（正股代码）\t\t发行规模（亿元）\t\t当前价（元）\t\t估算每股配债额（元）\t\t估算配债安全垫\t\t同意注册日`
+`正股 | 规模(亿) | 现价 | 每股配债 | 安全垫 | 注册日`
+
+Use these compact headers without the unit character 元. Values retain their original units: size in 亿元, price and per-share allotment in 元, cushion in percent. Keep the estimate explanation above the table. 注册日 means 同意注册日. Recompute padding after changing headers; do not preserve obsolete column widths.
+
+Align each snapshot by balancing two kinds of glyphs separately per column: count wide/fullwidth characters and narrow characters (ignore combining marks), and take the maximum of each count across the header and values. Pad the missing wide count with ideographic spaces U+3000 and the missing narrow count with ordinary spaces, then separate columns with one ordinary space. This avoids assuming the current Sublime font renders a Chinese character at exactly twice a Latin space. Left-align all headers and values. Do not output pipes or Tabs. Preserve the user's current font; never set or change fonts. Disable word wrapping only for the opened stock.log view so columns stay on one line.
 
 - Extract the registration date from the `progress_full` timeline entry ending in `同意注册`.
 - Estimate per-share allotment as `发行规模（元）÷ 估算总股本`, equivalently `发行规模（元）× 当前价 ÷ 总市值`. Show it in yuan rounded to two decimal places.
 - Estimate the safety cushion as `估算每股配债额 ÷ 当前价 × 0.4`, equivalently `发行规模（元）÷ 总市值 × 0.4`. Show it as a percentage rounded to two decimal places. Both estimates change with the quote and may differ from the final allotment after changes in share capital or the final offering size.
 - Render unavailable names, codes, dates, quotes, market capitalization, or estimates as `—`; a quote failure for one stock must not discard the other records.
-- Put a short plain-text title, data-source line, and Shanghai fetch/run timestamp (to seconds) above the column header. Use two literal Tab characters between fields.
+- Put a short plain-text title, data-source line, and Shanghai fetch/run timestamp (to seconds) above the column header. Describe fields as space-aligned in the timestamp line.
 - Preserve all prior runs unchanged. Prepend a complete new batch (title, sources, timestamp, header, and current records), separated from existing content by a blank line. Keep repeated records across runs so each batch is a snapshot of its fetch time.
 
-Before writing, report the number of source records and the number retained. After writing, verify that `stock.log` exists and that every newly added table row has 10 tab characters (five two-tab separators).
+Before writing, report the number of source records and the number retained. Validate the six fields and consistent wide/narrow glyph counts before replacing the destination. After writing, verify that `stock.log` exists and its newly added table contains no Tabs.
 
-After a successful refresh and verification, open the resulting `stock.log` in Sublime Text with `subl`.
+When asked to align existing legacy or space-aligned history, run `python3 scripts/align_stock_log.py stock.log`. This changes only spacing and the separator description, preserving all values, dates, and snapshot ordering. Normal refreshes preserve existing history unchanged.
+
+After a successful refresh and verification, open the resulting `stock.log` in Sublime Text with `subl`. Open the target and disable wrapping for that view:
+
+```bash
+subl "$output_path" --command 'set_setting {"setting": "word_wrap", "value": false}'
+```
+
+Do not change fonts or global editor preferences.
 
 If the feed cannot be fetched or parsed, leave an existing `stock.log` unchanged and explain the failure. Do not infer or fabricate project status.
