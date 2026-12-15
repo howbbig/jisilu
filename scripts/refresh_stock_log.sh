@@ -124,9 +124,54 @@ fi
 
 echo "本次数据：${result}"
 python3 "$script_dir/align_stock_log.py" "$new_file"
+# Serialize the comparison and prepend so overlapping refreshes use the latest batch.
+exec 9<"$work_dir"
+flock -x 9
+changes="$(python3 - "$new_file" "$output_path" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+
+def latest_stocks(path):
+    with path.open(encoding="utf-8") as log:
+        for line in log:
+            if line.split()[:1] == ["正股"]:
+                break
+        else:
+            raise ValueError(f"{path} 中缺少正股表头")
+
+        stocks = {}
+        for line in log:
+            if not line.strip():
+                break
+            label, *_ = line.rsplit(None, 5)
+            match = re.fullmatch(r"(.+)（([^（）]+)）", label.strip())
+            if not match:
+                raise ValueError(f"无法识别正股名称及代码：{label}")
+            name, code = match.groups()
+            key = ("名称", name) if code == "—" else ("代码", code)
+            stocks[key] = label.strip()
+        return stocks
+
+
+new_file, history = map(Path, sys.argv[1:])
+current = latest_stocks(new_file)
+if history.exists() and history.stat().st_size:
+    previous = latest_stocks(history)
+else:
+    previous = {}
+    print("首次运行，当前标的均计为新增。")
+
+for heading, source, other in [("新增", current, previous), ("减少", previous, current)]:
+    labels = [label for key, label in source.items() if key not in other]
+    print(f"{heading}（{len(labels)}）：{'、'.join(labels) or '无'}")
+PY
+)"
 if [[ -s "$output_path" ]]; then
   printf '\n' >> "$new_file"
   cat "$output_path" >> "$new_file"
 fi
 mv -- "$new_file" "$output_path"
 echo "已将最新结果置于 ${output_path} 开头，历史内容保留在后"
+printf '%s\n' "$changes"

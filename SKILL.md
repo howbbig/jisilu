@@ -28,6 +28,8 @@ Align each snapshot by balancing two kinds of glyphs separately per column: coun
 
 Before writing, report the number of source records and the number retained. Validate the six fields and consistent wide/narrow glyph counts before replacing the destination. After writing, verify that `stock.log` exists and its newly added table contains no Tabs.
 
+After a successful refresh, print the counts, names, and codes of stocks added to and removed from the immediately preceding snapshot to the terminal. Compare by stock code, falling back to name when the code is missing. Print both counts even when zero. On the first run, identify it as such and count all current stocks as additions.
+
 When asked to align existing legacy or space-aligned history, run `python3 scripts/align_stock_log.py stock.log`. This changes only spacing and the separator description, preserving all values, dates, and snapshot ordering. Normal refreshes preserve existing history unchanged.
 
 After a successful refresh and verification, open the resulting `stock.log` in Sublime Text with `subl`. Open the target and disable wrapping for that view:
