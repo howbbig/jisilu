@@ -1,0 +1,10 @@
+{
+  "601717/2026-12-03": {
+    "date": "2026-12-17", "amount": 40.52, "aShares": 1540587285, "treasury": 16443584,
+    "source": "https://vip.stock.finance.sina.com.cn/corp/view/vCB_AllBulletinDetail.php?CompanyCode=80144341&gather=1&id=12767154"
+  },
+  "603043/2026-11-06": {
+    "date": "2026-12-17", "amount": 7.74, "aShares": 565638370, "treasury": 0,
+    "source": "https://vip.stock.finance.sina.com.cn/corp/view/vCB_AllBulletinDetail.php?CompanyCode=80198775&gather=1&id=12767061"
+  }
+}

@@ -21,12 +21,14 @@ if ! curl -L --fail --silent --show-error --connect-timeout 10 --max-time 30 --r
   exit 1
 fi
 
-result="$(node - "$raw_file" "$new_file" <<'NODE'
+result="$(node - "$raw_file" "$new_file" "$script_dir" <<'NODE'
 const fs = require('fs');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 const [rawPath, outputPath] = process.argv.slice(2);
+const { valuation } = require(process.argv[4] + '/allotment.cjs');
+const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 let payload;
 try { payload = JSON.parse(fs.readFileSync(rawPath, 'utf8')); }
 catch (error) { console.error(`无法解析集思录响应：${error.message}`); process.exit(1); }
@@ -41,7 +43,7 @@ const progress = (item) => clean(item.progress_nm);
 const twoTabs = '\t\t';
 const eastmoneyQuote = async (stockId) => {
   const market = /^6/.test(String(stockId)) ? '1' : '0';
-  const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${market}.${encodeURIComponent(stockId)}&fields=f43,f116`;
+  const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${market}.${encodeURIComponent(stockId)}&fields=f43`;
   try {
     // Use curl because this environment provides its network route to curl, but not Node's https client.
     // --retry 3 means up to four attempts in total, with a one-second pause between retries.
@@ -51,9 +53,8 @@ const eastmoneyQuote = async (stockId) => {
     ], { maxBuffer: 1024 * 1024 });
     const data = JSON.parse(stdout).data;
     const price = Number(data?.f43) / 100;
-    const marketCap = Number(data?.f116);
-    return Number.isFinite(price) && price > 0 && Number.isFinite(marketCap) && marketCap > 0
-      ? { price, marketCap, source: '东方财富' }
+    return Number.isFinite(price) && price > 0
+      ? { price, source: '东方财富' }
       : null;
   } catch { return null; }
 };
@@ -66,17 +67,16 @@ const tencentQuote = async (stockId) => {
     ], { maxBuffer: 1024 * 1024 });
     const match = stdout.match(/="([\s\S]*)"\s*;?/);
     const fields = match?.[1]?.split('~') ?? [];
-    // 腾讯 A 股快照：3 为现价，45 为总市值（亿元）。
+    // 腾讯 A 股快照：3 为现价。
     const price = Number(fields[3]);
-    const marketCap = Number(fields[45]) * 1e8;
-    return Number.isFinite(price) && price > 0 && Number.isFinite(marketCap) && marketCap > 0
-      ? { price, marketCap, source: '腾讯财经' }
+    return Number.isFinite(price) && price > 0
+      ? { price, source: '腾讯财经' }
       : null;
   } catch { return null; }
 };
 const quote = async (stockId) => {
   // The sources are deliberately sequential: use the next provider only after the
-  // preceding one fails or lacks either price or total market capitalisation.
+  // preceding one fails or lacks a price.
   for (const provider of [eastmoneyQuote, tencentQuote]) {
     const result = await provider(stockId);
     if (result) return result;
@@ -87,16 +87,23 @@ const registered = payload.data.filter((item) => progress(item) === '同意注�
 (async () => {
 // Query sequentially: the quote service/proxy may reset bursts of concurrent connections.
 const quotes = [];
-for (const item of registered) quotes.push(await quote(item.stock_id));
+const estimates = [];
+const warnings = new Map();
+for (const item of registered) {
+  const code = clean(item.stock_id);
+  quotes.push(await quote(code));
+  const {value, note} = await valuation(code, registrationDate(item.progress_full), Number(item.amount), today);
+  estimates.push(value);
+  if (note) warnings.set(note, [...(warnings.get(note) ?? []), code]);
+}
+const notes = Array.from(warnings, ([note, codes]) => codes.join('、') + ' ' + note);
+for (const note of notes) console.error(note);
 const rows = registered.map((item, index) => {
-  const amount = Number(item.amount);
   const quoteData = quotes[index];
-  const allotment = quoteData && Number.isFinite(amount) && amount > 0
-    ? amount * 1e8 * quoteData.price / quoteData.marketCap
-    : null;
+  const allotment = estimates[index];
   const price = quoteData ? quoteData.price.toFixed(2) : dash;
-  const perShareAllotment = allotment === null ? dash : allotment.toFixed(2);
-  const cushion = allotment === null
+  const perShareAllotment = allotment === null ? dash : allotment.toFixed(3);
+  const cushion = !quoteData || allotment === null
     ? dash
     : `${(allotment / quoteData.price * 0.4 * 100).toFixed(2)}%`;
   return [
@@ -109,7 +116,7 @@ const fetchedAt = new Intl.DateTimeFormat('sv-SE', {
   hour: '2-digit', minute: '2-digit', second: '2-digit',
   hour12: false,
 }).format(new Date()).replace(' ', ' ');
-const text = ['集思录待发转债：同意注册项目', '数据源：集思录待发转债接口；行情及总市值：东方财富公开行情接口，失败时依次尝试腾讯财经公开行情接口。', `抓取时间：${fetchedAt}（Asia/Shanghai）；字段以两个 Tab 分隔；每股配债额及安全垫均为估算值。`, '', ['正股', '规模(亿)', '现价', '每股配债', '安全垫', '注册日'].join(twoTabs), ...rows, ''].join('\n');
+const text = ['集思录待发转债：同意注册项目', '数据源：集思录待发转债接口；行情取自东方财富或腾讯财经，股本取自公告或东方财富。每股配债按发行规模除以可配售A股数估算，安全垫按溢价40%估算。' + notes.join('。'), `抓取时间：${fetchedAt}（Asia/Shanghai）；字段以两个 Tab 分隔；每股配债额及安全垫均为估算值。`, '', ['正股', '规模(亿)', '现价', '每股配债', '安全垫', '注册日'].join(twoTabs), ...rows, ''].join('\n');
 fs.writeFileSync(outputPath, text, 'utf8');
 for (const row of rows) if ((row.match(/\t/g) || []).length !== 10) { console.error('输出校验失败：数据行不是五个两 Tab 分隔字段。'); process.exit(1); }
 console.log(JSON.stringify({ source: payload.data.length, retained: rows.length, quote_sources: quotes.map((item) => item?.source ?? '失败') }));
