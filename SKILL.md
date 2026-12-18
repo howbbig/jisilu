@@ -5,11 +5,19 @@ description: Fetch the current Jisilu pending-convertible-bond feed and write on
 
 # Jisilu Registered Convertibles
 
+## Execution requirements
+
+For a routine Jisilu refresh, set the execution tool's `workdir` to `/home/user/.codex/skills/jisilu-registered-convertibles` and pass exactly `./scripts/refresh_stock_log.sh` as the command. If the user specifies an output path, pass it as a single literal argument.
+
+Run preliminary checks, verification, and opening Sublime Text in separate tool calls. Do not combine the refresh with `cd`, `ls`, `cat`, `sha256sum`, command substitution, or other shell commands. The standalone command matches the existing Codex authorization rule.
+
+## Refresh workflow
+
 Fetch `https://www.jisilu.cn/webapi/cb/pre/` as JSON. This is a current watchlist, not a complete historical dataset.
 
 Prepend each run's results to `stock.log` in this skill's root directory, unless the user specifies another destination. Create the file if absent. Keep all historical content after the newest batch without changing or deleting it. Do not create Markdown output.
 
-For routine refreshes, run `scripts/refresh_stock_log.sh [output-path]`. With no argument it changes to the skill root and prepends to `./stock.log`; an explicit output path overrides that default. The script fetches, filters, records its Shanghai run time, and validates internal field separators and formats the new table with `scripts/align_stock_log.py` before placing the new batch ahead of the existing content and atomically replacing the file. Before refreshing, check the latest registration list against issuer disclosures for A-share capital and shares still held in repurchase accounts. Update scripts/shares.json for verified figures by code/registration date, with amount in 亿元, aShares and treasury in shares, disclosure date and source URL. Verify that both figures are current together. Replace stale records when capital or buybacks change. Never use cumulative purchases or treasury stock book value as the balance. Do not enter zero without evidence. Recheck new names after refresh.
+For routine refreshes, run `./scripts/refresh_stock_log.sh [output-path]`. With no argument it changes to the skill root and prepends to `./stock.log`; an explicit output path overrides that default. The script fetches, filters, records its Shanghai run time, and validates internal field separators and formats the new table with `scripts/align_stock_log.py` before placing the new batch ahead of the existing content and atomically replacing the file. Before refreshing, check the latest registration list against issuer disclosures for A-share capital and shares still held in repurchase accounts. Update scripts/shares.json for verified figures by code/registration date, with amount in 亿元, aShares and treasury in shares, disclosure date and source URL. Verify that both figures are current together. Replace stale records when capital or buybacks change. Never use cumulative purchases or treasury stock book value as the balance. Do not enter zero without evidence. Recheck new names after refresh.
 
 Include only records whose current progress is exactly `同意注册`. For each record, write these fields in this order, as a space-aligned plain-text table:
 
