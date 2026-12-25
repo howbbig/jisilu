@@ -1,6 +1,6 @@
 ---
 name: jisilu-registered-convertibles
-description: Fetch the current Jisilu pending-convertible-bond feed and write only projects at the "同意注册" stage, including estimated per-share debt allotment and an allotment safety cushion, to a space-padded, display-width-aligned stock.log file. Use when asked to refresh this registered-convertible watchlist; do not use for historical issuance research.
+description: Fetch the current Jisilu pending-convertible-bond feed and write the current "同意注册" list with estimated per-share allotment and safety cushion plus the previous figures for newly removed stocks to a space-padded, display-width-aligned stock.log file. Use when asked to refresh this registered-convertible watchlist; do not use for historical issuance research.
 ---
 
 # Jisilu Registered Convertibles
@@ -19,7 +19,7 @@ Prepend each run's results to `stock.log` in this skill's root directory, unless
 
 For routine refreshes, run `./scripts/refresh_stock_log.sh [output-path]`. With no argument it changes to the skill root and prepends to `./stock.log`; an explicit output path overrides that default. The script fetches, filters, records its Shanghai run time, and validates internal field separators and formats the new table with `scripts/align_stock_log.py` before placing the new batch ahead of the existing content and atomically replacing the file. Before refreshing, check the latest registration list against issuer disclosures for A-share capital and shares still held in repurchase accounts. Update scripts/shares.json for verified figures by code/registration date, with amount in 亿元, aShares and treasury in shares, disclosure date and source URL. Verify that both figures are current together. Replace stale records when capital or buybacks change. Never use cumulative purchases or treasury stock book value as the balance. Do not enter zero without evidence. Recheck new names after refresh.
 
-Include only records whose current progress is exactly `同意注册`. For each record, write these fields in this order, as a space-aligned plain-text table:
+In the current table include only records whose current progress is exactly `同意注册`. For each record, write these fields in this order, as a space-aligned plain-text table:
 
 `正股 | 规模(亿) | 现价 | 每股配债 | 安全垫 | 注册日`
 
@@ -34,6 +34,8 @@ Align each snapshot by balancing two kinds of glyphs separately per column: coun
 - Preserve all prior runs unchanged. Prepend a complete new batch (title, sources, timestamp, header, and current records), separated from existing content by a blank line. Keep repeated records across runs so each batch is a snapshot of its fetch time.
 
 Before writing, report the number of source records and the number retained. Validate the six fields and consistent wide/narrow glyph counts before replacing the destination. After writing, verify that `stock.log` exists and its newly added table contains no Tabs.
+
+End each new snapshot with a separate 本次移除 section after a blank line. Copy all six fields for each removed stock from the preceding snapshot’s current table, preserving its values and marking them as prior data. Compute one set of column widths across the current and removed tables of each snapshot so all six columns start at the same positions. Size different snapshots independently. Write 本次移除（0）：无 when empty, including on the first run. Compare only the first table of each snapshot so prior removals never count as current entries or repeat on subsequent runs.
 
 After a successful refresh, print the counts, names, and codes of stocks added to and removed from the immediately preceding snapshot to the terminal. Compare by stock code, falling back to name when the code is missing. Print both counts even when zero. On the first run, identify it as such and count all current stocks as additions.
 

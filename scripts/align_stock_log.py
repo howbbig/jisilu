@@ -27,20 +27,25 @@ def align(text):
             if len(cells) != 6:
                 raise ValueError(f'第 {n + 1} 行不是六列表格')
             lines[n] = '\t\t'.join(cells)
-    output = []
-    i = 0
-    while i < len(lines):
-        if '\t\t' not in lines[i]:
-            output.append(lines[i].replace('字段以两个 Tab 分隔', '字段按显示宽度以空格对齐'))
-            i += 1
+    # Keep headings in place while sizing the two tables of each snapshot together.
+    groups = []
+    removed_table = False
+    for i, line in enumerate(lines):
+        if '\t\t' not in line:
+            lines[i] = line.replace('字段以两个 Tab 分隔', '字段按显示宽度以空格对齐')
+            if line.strip():
+                removed_table = line.startswith('本次移除')
             continue
-        rows = []
-        while i < len(lines) and '\t\t' in lines[i]:
-            row = lines[i].split('\t\t')
-            if len(row) != 6 or any('\t' in cell for cell in row):
-                raise ValueError(f'第 {i + 1} 行不是六列表格')
-            rows.append(row)
-            i += 1
+        row = line.split('\t\t')
+        if len(row) != 6 or any('\t' in cell for cell in row):
+            raise ValueError(f'第 {i + 1} 行不是六列表格')
+        if not groups or (not removed_table and i != groups[-1][-1][0] + 1):
+            groups.append([])
+        groups[-1].append((i, row))
+        removed_table = False
+
+    for group in groups:
+        rows = [row for _, row in group]
         # Balance wide glyphs and Latin glyphs separately. An ideographic space
         # follows the CJK font's width even when it is not twice the Latin width.
         def counts(value):
@@ -49,7 +54,7 @@ def align(text):
             return wide, narrow
         targets = [(max(counts(row[j])[0] for row in rows),
                     max(counts(row[j])[1] for row in rows)) for j in range(6)]
-        for row in rows:
+        for i, row in group:
             cells = []
             for j, value in enumerate(row):
                 wide, narrow = counts(value)
@@ -57,8 +62,8 @@ def align(text):
                 cells.append(value + pad)
             line = ' '.join(cells)
             assert counts(line) == (sum(t[0] for t in targets), sum(t[1] for t in targets) + 5)
-            output.append(line.rstrip())
-    return '\n'.join(output) + ('\n' if text.endswith('\n') else '')
+            lines[i] = line.rstrip()
+    return '\n'.join(lines) + ('\n' if text.endswith('\n') else '')
 
 
 def main():

@@ -130,7 +130,6 @@ if [[ ! -s "$new_file" ]]; then
 fi
 
 echo "本次数据：${result}"
-python3 "$script_dir/align_stock_log.py" "$new_file"
 # Serialize the comparison and prepend so overlapping refreshes use the latest batch.
 exec 9<"$work_dir"
 flock -x 9
@@ -152,13 +151,15 @@ def latest_stocks(path):
         for line in log:
             if not line.strip():
                 break
-            label, *_ = line.rsplit(None, 5)
+            label, *values = line.rsplit(None, 5)
+            if len(values) != 5:
+                raise ValueError(f"正股数据缺少字段：{line.strip()}")
             match = re.fullmatch(r"(.+)（([^（）]+)）", label.strip())
             if not match:
                 raise ValueError(f"无法识别正股名称及代码：{label}")
             name, code = match.groups()
             key = ("名称", name) if code == "—" else ("代码", code)
-            stocks[key] = label.strip()
+            stocks[key] = [label.strip(), *values]
         return stocks
 
 
@@ -171,10 +172,22 @@ else:
     print("首次运行，当前标的均计为新增。")
 
 for heading, source, other in [("新增", current, previous), ("减少", previous, current)]:
-    labels = [label for key, label in source.items() if key not in other]
+    labels = [row[0] for key, row in source.items() if key not in other]
     print(f"{heading}（{len(labels)}）：{'、'.join(labels) or '无'}")
+
+removed = [row for key, row in previous.items() if key not in current]
+with new_file.open("a", encoding="utf-8") as log:
+    print(file=log)
+    if removed:
+        print(f"本次移除（{len(removed)}，数据取自上期）", file=log)
+        print("正股", "规模(亿)", "现价", "每股配债", "安全垫", "注册日", sep="\t\t", file=log)
+        for row in removed:
+            print(*row, sep="\t\t", file=log)
+    else:
+        print("本次移除（0）：无", file=log)
 PY
 )"
+python3 "$script_dir/align_stock_log.py" "$new_file"
 if [[ -s "$output_path" ]]; then
   printf '\n' >> "$new_file"
   cat "$output_path" >> "$new_file"
